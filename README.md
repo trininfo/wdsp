@@ -6,9 +6,30 @@ For change logs see the WDSP Guide documentation provided with each release.
 
 GNU General Public License (GPL) applies to this software (see license file).
 
-Copyright © 2016 ‐ 2023, Warren C. Pratt, NR0V
+Copyright © 2016 ‐ 2026, Warren C. Pratt, NR0V
 
 ## Release Notes
+
+2.2.0  2026-12-15
+
+* Adaptive/Automatic Nulling for Diversity Reception – multiple modes.
+* PureSignal Optimization for hardware glitches and changes in operating conditions.
+* 3X Performance Improvement for PureSignal calibration calculation.
+* Broadcast FM – 384kHz operation and improved performance.
+* Half-band Resampler – Increased functionality and usage.
+* Extensive parameter checking and return information from calls.
+* Porting – Build for Windows, Linux, and macOS from the SAME SOURCE.
+* WDSP Reference Manual additions – Appendix E, Noise Reduction; Appendix F, Building WDSP for Windows, Linux, and macOS; Appendix G, Release Notes (detailed).
+
+2.11 2026-10-15
+
+* CW Models (Standard & Premium) for NNR Noise Reduction added.
+* Enhancement of SetChannelState(...) function.  Hosts should call SetChannelState(ch, 0, 1) before CloseChannel(ch).
+* Porting aids:  New #includes in several files; wdsp_align.h added; enums now in wdsp.h.
+* Bug fixes in fmd.c, emph.c, emnr.c, and nnet.c.
+* Bounds checking added for data files and buffer sizes; WDSPwisdom() can now return -1 (see Manual).
+* Several other minor improvements and additions.
+* "WDSP Reference Manual" - NNR section expanded to include discussion of new CW models.
 
 2.10 2026-09-04
 
