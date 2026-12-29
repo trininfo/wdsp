@@ -237,7 +237,7 @@ void eq_impulse (EQIMP a, int N, int nfreqs, double* F, double* G,
 				while (--k >= 0)
 				{
 					f = (double)k / (double)mid;
-					lowmag *= (f * f * f * f) / flow4;
+					lowmag = A[low] * (f * f * f * f) / flow4;		// Trident fork: 4th power of f, not compounded
 					if (lowmag < 1.0e-100) lowmag = 1.0e-100;
 					A[k] = lowmag;
 				}
@@ -245,7 +245,7 @@ void eq_impulse (EQIMP a, int N, int nfreqs, double* F, double* G,
 				while (++k <= mid)
 				{
 					f = (double)k / (double)mid;
-					highmag *= fhigh4 / (f * f * f * f);
+					highmag = A[high] * fhigh4 / (f * f * f * f);	// Trident fork: 4th power of f, not compounded
 					if (highmag < 1.0e-100) highmag = 1.0e-100;
 					A[k] = highmag;
 				}
@@ -260,7 +260,7 @@ void eq_impulse (EQIMP a, int N, int nfreqs, double* F, double* G,
 				while (--k >= 0)
 				{
 					f = (double)k / (double)mid;
-					lowmag *= (f * f * f * f) / flow4;
+					lowmag = A[low] * (f * f * f * f) / flow4;		// Trident fork: 4th power of f, not compounded
 					if (lowmag < 1.0e-100) lowmag = 1.0e-100;
 					A[k] = lowmag;
 				}
@@ -268,7 +268,7 @@ void eq_impulse (EQIMP a, int N, int nfreqs, double* F, double* G,
 				while (++k < mid)
 				{
 					f = (double)k / (double)mid;
-					highmag *= fhigh4 / (f * f * f * f);
+					highmag = A[high] * fhigh4 / (f * f * f * f);	// Trident fork: 4th power of f, not compounded
 					if (highmag < 1.0e-100) highmag = 1.0e-100;
 					A[k] = highmag;
 				}
