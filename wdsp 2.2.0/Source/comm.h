@@ -81,6 +81,8 @@ warren@pratt.one
 #include "phrot.h"
 #include "resample.h"
 #include "reshb.h"
+#include "reverb.h"
+#include "montap.h"
 #include "rmatch.h"
 #include "RXA.h"
 #include "sender.h"

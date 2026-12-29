@@ -108,6 +108,14 @@ struct _txa
 	} cfcomp;
 	struct
 	{
+		REVERB p;									// Trident fork (reverb.c)
+	} reverb;
+	struct
+	{
+		MONTAP p;									// Trident fork (montap.c)
+	} montap;
+	struct
+	{
 		COMPRESSOR p;
 	} compressor;
 	struct

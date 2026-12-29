@@ -142,6 +142,7 @@ set (WDSP_SOURCES
 	matchedCW.c meter.c meterlog10.c nbp.c nnet.c nnio.c nnr.c nnr_model_0.c nnr_model_1.c
 	nnr_model_2.c nnr_model_3.c nnrbypass.c nob.c nobII.c nurbs.c nurbs_fit.c nurbs_spline.c
 	osctrl.c patchpanel.c phrot.c resample.c reshb.c rmatch.c sender.c shift.c siphon.c slew.c
+	reverb.c montap.c
 	snb.c snoop.c ssql.c utilities.c varsamp.c version.c wbfm.c wcpAGC.c wisdom.c
 	zetaHat.c)
 

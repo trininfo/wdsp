@@ -234,6 +234,33 @@ void create_txa (int channel)
 		TXA_CFC_GAIN,								// index for gain value
 		getGainPtr_cfcomp (txa[channel].cfcomp.p));	// pointer for gain computation
 
+	// Trident fork: a transmit plate reverb, post-CFC and ahead of bp0 (reverb.c)
+	txa[channel].reverb.p = create_reverb (
+		0,											// run, off until asked for
+		ch[channel].dsp_size,						// size
+		txa[channel].midbuff,						// input buffer
+		txa[channel].midbuff,						// output buffer
+		ch[channel].dsp_rate,						// sample rate
+		0.15,										// mix, wet against dry
+		0.0,										// dry trim, dB
+		-6.0,										// wet trim, dB
+		0.0,										// output trim, dB
+		1.2,										// decay to -60 dB, seconds
+		12.0,										// pre-delay, ms
+		0.35,										// damping, loss per pass
+		120.0,										// low cut into the tank, Hz
+		7000.0,										// high cut into the tank, Hz
+		0.62,										// diffusion
+		0.7,										// modulation rate, Hz
+		0.4);										// modulation depth
+
+	// Trident fork: a monitor tap, a copy of midbuff at one of eight sites (montap.c)
+	txa[channel].montap.p = create_montap (
+		0,											// run, off until a monitor asks
+		0,											// site, none
+		ch[channel].dsp_size,						// size
+		txa[channel].midbuff);						// the buffer every stage works in
+
 	txa[channel].bp0.p = create_bandpass (
 		1,											// always runs
 		0,											// position
@@ -481,6 +508,8 @@ void destroy_txa (int channel)
 	destroy_bandpass (txa[channel].bp1.p);
 	destroy_compressor (txa[channel].compressor.p);
 	destroy_bandpass (txa[channel].bp0.p);
+	destroy_reverb (txa[channel].reverb.p);
+	destroy_montap (txa[channel].montap.p);
 	destroy_meter (txa[channel].cfcmeter.p);
 	destroy_cfcomp (txa[channel].cfcomp.p);
 	destroy_meter (txa[channel].lvlrmeter.p);
@@ -517,6 +546,8 @@ void flush_txa (int channel)
 	flush_meter (txa[channel].lvlrmeter.p);
 	flush_cfcomp (txa[channel].cfcomp.p);
 	flush_meter (txa[channel].cfcmeter.p);
+	flush_reverb (txa[channel].reverb.p);
+	flush_montap (txa[channel].montap.p);
 	flush_bandpass (txa[channel].bp0.p);
 	flush_compressor (txa[channel].compressor.p);
 	flush_bandpass (txa[channel].bp1.p);
@@ -560,29 +591,40 @@ void xtxa (int channel)
 	xgen (txa[channel].gen0.p);
 	xpanel (txa[channel].panel.p);
 	xphrot (txa[channel].phrot.p);
+	xmontap (txa[channel].montap.p, MONTAP_AFTER_PANEL);	// Trident fork: monitor tap, a copy, never an insert
 	xmeter (txa[channel].micmeter.p);
 	xamsqcap (txa[channel].amsq.p);
 	xamsq (txa[channel].amsq.p);
 	xeqp (txa[channel].eqp.p);
+	xmontap (txa[channel].montap.p, MONTAP_AFTER_EQ);
 	xmeter (txa[channel].eqmeter.p);
 	xemphp (txa[channel].preemph.p, 0);
 	xwcpagc (txa[channel].leveler.p);
+	xmontap (txa[channel].montap.p, MONTAP_AFTER_LEVELER);
 	xmeter (txa[channel].lvlrmeter.p);
 	xcfcomp (txa[channel].cfcomp.p, 0);
+	xmontap (txa[channel].montap.p, MONTAP_AFTER_CFC);
 	xmeter (txa[channel].cfcmeter.p);
+	xreverb (txa[channel].reverb.p);				// Trident fork: plate reverb, ahead of bp0, so COMP, CESSB
+													//   and the ALC bound the tail, and gen1 below
+													//   (TUN, two-tone) stays uncoloured
+	xmontap (txa[channel].montap.p, MONTAP_AFTER_REVERB);
 	xbandpass (txa[channel].bp0.p, 0);
 	xcompressor (txa[channel].compressor.p);
 	xbandpass (txa[channel].bp1.p, 0);
 	if (getRun_compressor (txa[channel].compressor.p))
 		xosctrl (txa[channel].osctrl.p);
 	xbandpass (txa[channel].bp2.p, 0);
+	xmontap (txa[channel].montap.p, MONTAP_AFTER_COMP);
 	xmeter (txa[channel].compmeter.p);
 	xwcpagc (txa[channel].alc.p);
+	xmontap (txa[channel].montap.p, MONTAP_AFTER_ALC);
 	xammod (txa[channel].ammod.p);
 	xemphp (txa[channel].preemph.p, 1);
 	xfmmod (txa[channel].fmmod.p);
 	xgen (txa[channel].gen1.p);
 	xuslew (txa[channel].uslew.p);
+	xmontap (txa[channel].montap.p, MONTAP_OUT);
 	xmeter (txa[channel].alcmeter.p);
 	xsiphon (txa[channel].sip1.p, 0);
 	xiqc (txa[channel].iqc.p);
@@ -638,6 +680,7 @@ void setDSPSamplerate_txa (int channel)
 	setSamplerate_meter (txa[channel].lvlrmeter.p, ch[channel].dsp_rate);
 	setSamplerate_cfcomp (txa[channel].cfcomp.p, ch[channel].dsp_rate);
 	setSamplerate_meter (txa[channel].cfcmeter.p, ch[channel].dsp_rate);
+	setSamplerate_reverb (txa[channel].reverb.p, ch[channel].dsp_rate);
 	setSamplerate_bandpass (txa[channel].bp0.p, ch[channel].dsp_rate);
 	setSamplerate_compressor (txa[channel].compressor.p, ch[channel].dsp_rate);
 	setSamplerate_bandpass (txa[channel].bp1.p, ch[channel].dsp_rate);
@@ -695,6 +738,10 @@ void setDSPBuffsize_txa (int channel)
 	setSize_cfcomp (txa[channel].cfcomp.p, ch[channel].dsp_size);
 	setBuffers_meter (txa[channel].cfcmeter.p, txa[channel].midbuff);
 	setSize_meter (txa[channel].cfcmeter.p, ch[channel].dsp_size);
+	setBuffers_reverb (txa[channel].reverb.p, txa[channel].midbuff, txa[channel].midbuff);
+	setSize_reverb (txa[channel].reverb.p, ch[channel].dsp_size);
+	setBuffers_montap (txa[channel].montap.p, txa[channel].midbuff);
+	setSize_montap (txa[channel].montap.p, ch[channel].dsp_size);
 	setBuffers_bandpass (txa[channel].bp0.p, txa[channel].midbuff, txa[channel].midbuff);
 	setSize_bandpass (txa[channel].bp0.p, ch[channel].dsp_size);
 	setBuffers_compressor (txa[channel].compressor.p, txa[channel].midbuff, txa[channel].midbuff);
