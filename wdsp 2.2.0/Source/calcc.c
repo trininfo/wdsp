@@ -163,6 +163,7 @@ typedef struct _calcc
 		double env_maxtx;
 		volatile long running;
 		int bs_count;
+		int nofit;				// Trident fork: the last calc produced no fit to judge, not a bad one
 		volatile long current_state;
 	} ctrl;
 	struct _disp
@@ -223,6 +224,7 @@ void print_OriginalAndFitSamples(CALCC a);
 void print_EQ_Samples(CALCC a);
 
 static void capture_calibration (CALCC a, int eq_used);
+static void forget_fit_history (CALCC a);		// Trident fork
 
 #define SAMPLE_NBUCKS			  16           
 #define SAMPLE_ACCEPT_OVERRANGE	  1             
@@ -239,7 +241,7 @@ static void capture_calibration (CALCC a, int eq_used);
 #define DCB_ALPHA				  0.30
 
 #define EQ_ENABLE                 1            
-#define EQ_MIN_PTS		          60            
+#define EQ_MIN_PTS		          40            /* Trident fork, was 60:  a periodic two-tone at 192 kHz populates ~57 bins, so the equalizer never ran and an amplifier with memory was rejected every time */
 #define EQ_NBINS                  100            
 #define EQ_MODE                   0		         
 #define EQ_ROBUST_X               0.20	        
@@ -1246,6 +1248,7 @@ static void calc (CALCC a)
 	a->binfo[2] = 0x0000;
 	a->binfo[3] = 0x0000;
 	a->binfo[6] = 0b0000;
+	a->ctrl.nofit = 0;							// Trident fork
 	a->binfo[7]++;
 
 	a->m_nurb = NULL;
@@ -1270,7 +1273,11 @@ static void calc (CALCC a)
 	a->rx_scale = 1.0 / Extrapolate_Res.y_at_1;
 	if (Extrapolate_Res.confidence)
 	{
+		/* Trident fork: a sparse tail -- a pause in speech leaves the top of the drive
+		   range thin -- is not a bad amplifier.  Recorded, and the collection is repeated,
+		   but it does not count toward the strikes that would restart everything. */
 		a->binfo[0] |= 0b0001;
+		a->ctrl.nofit = 1;
 		goto cleanup;
 	}
 
@@ -2072,29 +2079,7 @@ void pscc (int channel, int size, double* tx, double* rx)
 		{
 			case LRESET:
 				InterlockedExchange (&a->ctrl.current_state, LRESET);
-				if (!a->ctrl.calcinprogress)
-				{
-					ns_free(a->m_spline); a->m_spline = NULL;
-					ns_free(a->c_spline); a->c_spline = NULL;
-					ns_free(a->s_spline); a->s_spline = NULL;
-					nf_curve_free(a->m_nurb); a->m_nurb = NULL;
-					nf_curve_free(a->c_nurb); a->c_nurb = NULL;
-					nf_curve_free(a->s_nurb); a->s_nurb = NULL;
-				}
-				a->m_prev_y = 1.0; a->c_prev_y = 1.0; a->s_prev_y = 0.0;
-				curve_ema_init2(&a->m_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND,  0.1, 2.0);
-				curve_ema_init2(&a->c_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND, -1.1, 1.1);
-				curve_ema_init2(&a->s_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND, -1.1, 1.1);
-				a->m_fold_prev      = 0;
-				a->m_ctrl_ema_valid = 0;
-				a->c_ctrl_ema_valid = 0;
-				a->s_ctrl_ema_valid = 0;
-				a->m_y_pin_valid = 0; a->m_y_pin_ema = 1.0; a->m_pin_cycle = 0;
-				a->c_y_pin_valid = 0; a->c_y_pin_ema = 1.0; a->c_pin_cycle = 0;
-				a->s_y_pin_valid = 0; a->s_y_pin_ema = 0.0; a->s_pin_cycle = 0;
-				a->scheck_valid = 0;
-				a->last_valid = 0;
-				a->scheck_dev_typ = 0.0;
+				forget_fit_history (a);			// Trident fork: the block that stood here, as a function
 				a->ctrl.reset = 0;
 				if (!a->ctrl.turnon)
 					if (InterlockedBitTestAndReset(&a->ctrl.running, 0))
@@ -2245,8 +2230,34 @@ void pscc (int channel, int size, double* tx, double* rx)
 						a->ctrl.bs_count = 0;
 						a->ctrl.state = LDELAY;
 					}
+					else if (a->ctrl.nofit)
+					{
+						/* Trident fork: nothing to judge; collect again without a strike. */
+						a->ctrl.nofit = 0;
+						if (InterlockedAnd (&a->mox, 1))
+							a->ctrl.state = LSETUP;
+						else a->ctrl.state = LWAIT;
+					}
 					else if (++(a->ctrl.bs_count) >= 3)
-						a->ctrl.state = LRESET;
+					{
+						if (_InterlockedAnd (&a->ctrl.running, 1))
+						{
+							/* Trident fork: three rejected COLLECTIONS say nothing about the
+							   curve already on the air, which was accepted a moment ago.  Keep
+							   it, forget the fit history, and learn again beside it;  only a
+							   reset, a mode change or a turn-on ends a running correction.
+							   info[6] bit 3 (8) marks it;  bit 2 is 2.2.0's "top bucket out of
+							   reach". */
+							forget_fit_history (a);
+							a->ctrl.bs_count = 0;
+							a->info[6] |= 0b1000;
+							if (InterlockedAnd (&a->mox, 1))
+								a->ctrl.state = LSETUP;
+							else a->ctrl.state = LWAIT;
+						}
+						else
+							a->ctrl.state = LRESET;
+					}
 					else if (InterlockedAnd (&a->mox, 1))
 						a->ctrl.state = LSETUP;
 					else a->ctrl.state = LWAIT;
@@ -2728,6 +2739,40 @@ void print_OriginalAndFitSamples (CALCC a)
 		fflush(f);
 		fclose(f);
 	}
+}
+
+/*  Trident fork.  Forget everything learned by the fits -- the splines, the control-point
+    and curve averages, the pins, the scheck reference and its noise estimate -- WITHOUT
+    touching the correction iqc is applying, which holds its own copies.  This is the
+    fit-history half of LRESET, which calls it, and what keeps a running correction on the
+    air while calcc learns again from nothing after three rejected collections.  Called
+    only from pscc (), and only when no calculation is in progress.  */
+static void forget_fit_history (CALCC a)
+{
+	if (!a->ctrl.calcinprogress)
+	{
+		ns_free(a->m_spline); a->m_spline = NULL;
+		ns_free(a->c_spline); a->c_spline = NULL;
+		ns_free(a->s_spline); a->s_spline = NULL;
+		nf_curve_free(a->m_nurb); a->m_nurb = NULL;
+		nf_curve_free(a->c_nurb); a->c_nurb = NULL;
+		nf_curve_free(a->s_nurb); a->s_nurb = NULL;
+	}
+	a->m_prev_y = 1.0; a->c_prev_y = 1.0; a->s_prev_y = 0.0;
+	curve_ema_init2(&a->m_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND,  0.1, 2.0);
+	curve_ema_init2(&a->c_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND, -1.1, 1.1);
+	curve_ema_init2(&a->s_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND, -1.1, 1.1);
+	a->m_fold_prev      = 0;
+	a->m_ctrl_ema_valid = 0;
+	a->c_ctrl_ema_valid = 0;
+	a->s_ctrl_ema_valid = 0;
+	a->m_y_pin_valid = 0; a->m_y_pin_ema = 1.0; a->m_pin_cycle = 0;
+	a->c_y_pin_valid = 0; a->c_y_pin_ema = 1.0; a->c_pin_cycle = 0;
+	a->s_y_pin_valid = 0; a->s_y_pin_ema = 0.0; a->s_pin_cycle = 0;
+	a->scheck_valid = 0;
+	a->last_valid = 0;
+	a->scheck_dev_typ = 0.0;
+	a->ctrl.nofit = 0;
 }
 
 static void capture_calibration (CALCC a, int eq_used)
